@@ -263,40 +263,45 @@ export default function TruthLensApp() {
   }
 
   return (
-    <div className="min-h-screen bg-[#090e1a] text-slate-200">
-      {/* Top Bar */}
-      <header className="sticky top-0 z-20 border-b border-[#243049] bg-[#0b1120]/95 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3 sm:px-6">
+    <div className="min-h-screen bg-[#FAF9F6] text-[#111827]">
+      {/* Minimal Editorial Top Header */}
+      <header className="sticky top-0 z-20 border-b border-[#E5E2DC] bg-[#FAF9F6]/95 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-3.5 sm:px-8">
           <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-md border border-teal-500/40 bg-teal-500/15 font-mono text-sm font-bold text-teal-300">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-700 text-xs font-semibold tracking-wider text-white">
               TL
             </div>
             <div>
-              <h1 className="text-base font-semibold tracking-tight text-slate-100">
+              <h1 className="text-base font-semibold tracking-tight text-[#111827]">
                 TruthLens
               </h1>
-              <p className="text-[11px] text-slate-400">
-                Evidence-Grounded Fact-Checking &amp; Prompt Engineering
-                Workbench
+              <p className="text-[11px] text-[#6B7280]">
+                Prompt Engineering Fact-Checking Workbench
               </p>
             </div>
           </div>
 
-          <nav className="flex items-center gap-1 rounded-md border border-[#243049] bg-[#111827] p-1">
+          <nav className="flex flex-wrap items-center gap-1 rounded-lg border border-[#E5E2DC] bg-white p-1">
             {NAV_ITEMS.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`rounded px-3 py-1.5 text-xs font-medium transition ${
+                className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition ${
                   activeTab === item.id
-                    ? "bg-teal-500/20 text-teal-200"
-                    : "text-slate-400 hover:text-slate-200"
+                    ? "bg-indigo-700 text-white"
+                    : "text-[#4B5563] hover:bg-[#F3F1EC] hover:text-[#111827]"
                 }`}
               >
                 {item.label}
                 {item.id === "verify" && sessionRuns.length > 0 && (
-                  <span className="ml-1.5 rounded bg-teal-500/20 px-1 py-0.5 text-[10px] text-teal-300">
+                  <span
+                    className={`ml-1.5 rounded-full px-1.5 py-0.2 text-[10px] font-semibold ${
+                      activeTab === item.id
+                        ? "bg-white/20 text-white"
+                        : "bg-indigo-50 text-indigo-700"
+                    }`}
+                  >
                     {sessionRuns.length}
                   </span>
                 )}
@@ -306,23 +311,23 @@ export default function TruthLensApp() {
 
           <div className="flex flex-wrap items-center gap-2.5 text-xs">
             {readOnlyProduction && (
-              <span className="rounded border border-[#243049] bg-[#131b2e] px-2 py-0.5 text-[10px] font-medium text-teal-300">
-                Stateless Production · Session Storage
+              <span className="rounded-full border border-[#E5E2DC] bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#4B5563]">
+                Session Storage Mode
               </span>
             )}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 text-[#4B5563]">
               <span
                 className={`inline-block h-2 w-2 rounded-full ${
                   apiConfigured
-                    ? "bg-emerald-400"
+                    ? "bg-emerald-600"
                     : apiConfigured === false
-                      ? "bg-amber-400"
-                      : "bg-slate-500"
+                      ? "bg-amber-600"
+                      : "bg-stone-400"
                 }`}
               />
-              <span className="text-slate-400">
+              <span>
                 {apiConfigured
-                  ? `Connected (${modelName})`
+                  ? modelName || "Connected"
                   : apiConfigured === false
                     ? "API Key Missing"
                     : "Checking..."}
@@ -333,9 +338,9 @@ export default function TruthLensApp() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-6xl px-5 py-8 sm:px-8">
         {storageWarning && (
-          <div className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+          <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
             {storageWarning}
           </div>
         )}
@@ -394,13 +399,13 @@ export default function TruthLensApp() {
         )}
       </main>
 
-      <footer className="mx-auto max-w-7xl border-t border-[#243049] px-4 py-5 text-[11px] text-slate-500 sm:px-6">
+      <footer className="mx-auto max-w-6xl border-t border-[#E5E2DC] px-5 py-6 text-xs text-[#6B7280] sm:px-8">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span>
-            TruthLens — Prompt Engineering Mini-Project · Verifies against user-supplied sources only (no internet retrieval, no external database).
+            TruthLens · Evidence-grounded verification strictly from user-supplied documents (no web retrieval, no database).
           </span>
           <span>
-            Human oversight required · Verbatim citation match validates grounding, not source trustworthiness.
+            Human oversight required · Verbatim citation match confirms text quoting, not source truth.
           </span>
         </div>
       </footer>
