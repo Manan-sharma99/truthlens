@@ -18,8 +18,12 @@ export function loadPromptTemplate(
   return readTemplateFile(fullPath);
 }
 
-export function loadV3Stages(): PromptTemplate[] {
-  const v3Dir = path.join(PROMPTS_DIR, "v3");
+export function loadV3Stages(version: "V3" | "V3_r3" = "V3"): PromptTemplate[] {
+  const folder = version === "V3_r3" ? "v3_r3" : "v3";
+  const v3Dir = path.join(PROMPTS_DIR, folder);
+  if (!fs.existsSync(v3Dir)) {
+    return [];
+  }
   const files = fs
     .readdirSync(v3Dir)
     .filter((f) => f.endsWith(".json"))
@@ -31,7 +35,8 @@ export function listAllPromptTemplates(): PromptTemplate[] {
   return [
     loadPromptTemplate("V1", "verify.json"),
     loadPromptTemplate("V2", "verify.json"),
-    ...loadV3Stages(),
+    ...loadV3Stages("V3"),
+    ...loadV3Stages("V3_r3"),
   ];
 }
 

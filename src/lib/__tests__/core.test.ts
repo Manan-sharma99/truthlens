@@ -13,6 +13,7 @@ import {
 } from "../evaluator.ts";
 import { checkRateLimit } from "../rate-limit.ts";
 import { ApiRequestError, readApiJson } from "../http.ts";
+import { SchemaValidationError } from "../llm.ts";
 import { runVerification, type StructuredLlmCaller } from "../pipeline.ts";
 import {
   listAllPromptTemplates,
@@ -21,6 +22,14 @@ import {
 import { isReadOnlyProduction } from "../runtime.ts";
 import { getPersistedData, loadEvalBenchmark } from "../storage.ts";
 import type { ReferenceSource } from "../types.ts";
+import {
+  validateAndNormalizeStage3,
+  validateAndNormalizeStage4,
+} from "../v3-schemas.ts";
+import {
+  MAX_TOTAL_SOURCE_CHARS,
+  validateVerifyInputsPure,
+} from "../input-validation.ts";
 
 const SAMPLE_SOURCES: ReferenceSource[] = [
   {
@@ -642,3 +651,102 @@ test("readApiJson safely handles non-JSON Vercel 504 timeout responses without J
       err.retryAfterSec === 15
   );
 });
+
+test("V3_r3 prompt templates load cleanly while frozen V3 r2 templates remain intact", () => {
+  const templates = listAllPromptTemplates();
+  const ids = templates.map((t) => t.id);
+  assert.ok(ids.includes("v3-stage-1-r2"));
+  assert.ok(ids.includes("v3-stage-4-r2"));
+  assert.ok(ids.includes("v3-stage-1-r3"));
+  assert.ok(ids.includes("v3-stage-2-r3"));
+  assert.ok(ids.includes("v3-stage-3-r3"));
+  assert.ok(ids.includes("v3-stage-4-r3"));
+  assert.ok(ids.includes("v3-stage-4b-r3"));
+  assert.ok(ids.includes("v3-stage-5-r3"));
+});
+
+test("validateAndNormalizeStage4 safely unwraps valid bare-array responses without coercing verdicts", () => {
+  const bareArray = [
+    {
+      claimId: "C1",
+      verdict: "Insufficient Evidence",
+      evidenceMatchesClaimScope: false,
+      explanation: "Only Geneva is discussed, not Zurich.",
+      citations: [],
+    },
+  ];
+  const normalized = validateAndNormalizeStage4(
+    bareArray,
+    "v3-stage-4-r2",
+    JSON.stringify(bareArray),
+    1
+  );
+  const list = normalized.independentVerifications ?? [];
+  assert.equal(list.length, 1);
+  assert.equal(list[0].verdict, "Insufficient Evidence");
+  assert.equal(list[0].evidenceMatchesClaimScope, false);
+});
+
+test("Stage 3/4 schema validators throw SchemaValidationError instead of silently coercing malformed verdicts", () => {
+  assert.throws(
+    () =>
+      validateAndNormalizeStage4(
+        { unexpectedKey: [] },
+        "v3-stage-4-r3",
+        '{"unexpectedKey":[]}',
+        1
+      ),
+    (err: unknown) =>
+      err instanceof SchemaValidationError && err.stageId === "v3-stage-4-r3"
+  );
+
+  assert.throws(
+    () =>
+      validateAndNormalizeStage3(
+        { verifications: [{ claimId: "C1", verdict: "Probably True" }] },
+        "v3-stage-3-r3",
+        '{"verifications":[{"claimId":"C1","verdict":"Probably True"}]}',
+        1
+      ),
+    (err: unknown) =>
+      err instanceof SchemaValidationError && err.stageId === "v3-stage-3-r3"
+  );
+});
+
+test("computeQualitativeConfidence blocks High confidence when evidenceMatchesClaimScope is false", () => {
+  const res = computeQualitativeConfidence({
+    verdict: "Contradicted",
+    citations: [
+      {
+        sourceId: "S1",
+        sourceTitle: "Facility Filing",
+        quote: "Geneva lease renewal confirmed.",
+        verified: true,
+        validationNote: "Exact match found in S1.",
+      },
+    ],
+    verificationAgreement: "agreed",
+    evidenceMatchesClaimScope: false,
+  });
+  assert.equal(res.confidence, "Low");
+  assert.ok(res.reason.toLowerCase().includes("scope") || res.reason.toLowerCase().includes("match"));
+});
+
+test("validateVerifyInputsPure allows 85k-char documents and rejects >100k chars without truncation", () => {
+  assert.equal(MAX_TOTAL_SOURCE_CHARS, 100_000);
+  const okContent = "A".repeat(85_000);
+  const okRes = validateVerifyInputsPure("Test claim.", [
+    { id: "S1", title: "Long Doc", type: "text", content: okContent, charCount: 85_000 },
+  ]);
+  assert.equal(okRes.ok, true);
+  if (okRes.ok) {
+    assert.equal(okRes.sources[0].content.length, 85_000);
+  }
+
+  const tooLongContent = "A".repeat(100_001);
+  const errRes = validateVerifyInputsPure("Test claim.", [
+    { id: "S1", title: "Too Long", type: "text", content: tooLongContent, charCount: 100_001 },
+  ]);
+  assert.equal(errRes.ok, false);
+});
+

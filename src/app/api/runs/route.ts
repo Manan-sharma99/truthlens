@@ -4,6 +4,7 @@ import {
   clearPersistedData,
   getPersistedData,
   loadEvalBenchmark,
+  loadLongContextExperiments,
   loadPromptIterations,
   loadTemperatureExperiment,
 } from "@/lib/storage";
@@ -15,6 +16,7 @@ export async function GET() {
     const benchmarkCases = loadEvalBenchmark();
     const promptIterations = loadPromptIterations();
     const temperatureExperiment = loadTemperatureExperiment();
+    const longContextExperiments = loadLongContextExperiments();
     return NextResponse.json({
       verificationRuns: store.verificationRuns,
       evalRuns: store.evalRuns,
@@ -22,6 +24,7 @@ export async function GET() {
       benchmarkCases,
       promptIterations,
       temperatureExperiment,
+      longContextExperiments,
       readOnlyProduction,
     });
   } catch (err) {

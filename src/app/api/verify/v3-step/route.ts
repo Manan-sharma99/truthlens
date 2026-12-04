@@ -30,9 +30,11 @@ import {
 export const maxDuration = 60;
 
 type V3StepName = "stage1" | "stage2" | "stage3" | "stage4" | "stage4b" | "stage5";
+type V3StepVersion = "V3" | "V3_r3";
 
 interface V3StepRequestBody {
   step?: V3StepName;
+  version?: V3StepVersion;
   claimInput?: string;
   sources?: ReferenceSource[];
   stage4Temperature?: number;
@@ -58,6 +60,7 @@ export async function POST(req: Request) {
 
     const body = (await req.json()) as V3StepRequestBody;
     const step = body.step;
+    const v3Version: V3StepVersion = body.version === "V3_r3" ? "V3_r3" : "V3";
     if (
       step !== "stage1" &&
       step !== "stage2" &&
@@ -86,7 +89,7 @@ export async function POST(req: Request) {
         claimInput,
         ...sources.map((s) => s.content),
       ]);
-      const s1Res = await executeV3Stage1(claimInput);
+      const s1Res = await executeV3Stage1(claimInput, undefined, v3Version);
       const extractedClaims = s1Res.data.claims ?? [];
       const unresolvedClaimEntities = s1Res.data.unresolvedClaimEntities ?? [];
 
@@ -94,7 +97,7 @@ export async function POST(req: Request) {
         const emptyRun: VerificationRun = {
           runId: crypto.randomUUID(),
           createdAt: new Date().toISOString(),
-          version: "V3",
+          version: v3Version,
           modelConfig: {
             model: getModelName(),
             temperatures: { [s1Res.templateId]: s1Res.temperature },
@@ -151,7 +154,9 @@ export async function POST(req: Request) {
       const s2Res = await executeV3Stage2(
         extractedClaims,
         body.unresolvedClaimEntities ?? [],
-        sources
+        sources,
+        undefined,
+        v3Version
       );
       return NextResponse.json({
         stage2Data: s2Res.data,
@@ -168,7 +173,12 @@ export async function POST(req: Request) {
           { status: 400 }
         );
       }
-      const s3Res = await executeV3Stage3(extractedClaims, body.stage2Data);
+      const s3Res = await executeV3Stage3(
+        extractedClaims,
+        body.stage2Data,
+        undefined,
+        v3Version
+      );
       return NextResponse.json({
         stage3Data: s3Res.data,
         trace: s3Res.trace,
@@ -187,7 +197,8 @@ export async function POST(req: Request) {
         extractedClaims,
         sources,
         undefined,
-        stage4Temp
+        stage4Temp,
+        v3Version
       );
       return NextResponse.json({
         stage4Data: s4Res.data,
@@ -214,7 +225,12 @@ export async function POST(req: Request) {
           stage4bData: { adjudications: [] },
         });
       }
-      const s4bRes = await executeV3Stage4b(disagreements, sources);
+      const s4bRes = await executeV3Stage4b(
+        disagreements,
+        sources,
+        undefined,
+        v3Version
+      );
       return NextResponse.json({
         skipped: false,
         stage4bData: s4bRes.data,
@@ -241,6 +257,7 @@ export async function POST(req: Request) {
     ]);
 
     const run = await executeV3Stage5AndBuildRun({
+      version: v3Version,
       claimInput,
       sources,
       injectionScan,

@@ -189,3 +189,47 @@ export function loadLatestPartialEvalRun(
   matching.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return matching[0];
 }
+
+function safeReadJsonArray(filePath: string): unknown[] {
+  if (!fs.existsSync(filePath)) return [];
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, "utf-8"));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function loadLongContextExperiments(): {
+  baselineResults: unknown[];
+  r3TargetedComparisons: unknown[];
+  r3UnseenResults: unknown[];
+  r3DevRegression: unknown[];
+} {
+  const compPath = path.join(EXPORTS_DIR, "long_context_r3_comparison.json");
+  let r3TargetedComparisons: unknown[] = [];
+  if (fs.existsSync(compPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(compPath, "utf-8")) as {
+        comparisons?: unknown[];
+      };
+      if (Array.isArray(parsed.comparisons)) {
+        r3TargetedComparisons = parsed.comparisons;
+      }
+    } catch {
+      r3TargetedComparisons = [];
+    }
+  }
+  return {
+    baselineResults: safeReadJsonArray(
+      path.join(EXPORTS_DIR, "long_context_results.json")
+    ),
+    r3TargetedComparisons,
+    r3UnseenResults: safeReadJsonArray(
+      path.join(EXPORTS_DIR, "long_context_r3_unseen.json")
+    ),
+    r3DevRegression: safeReadJsonArray(
+      path.join(EXPORTS_DIR, "dev_r3_regression.json")
+    ),
+  };
+}

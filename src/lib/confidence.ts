@@ -5,14 +5,16 @@ export interface ConfidenceInput {
   citations: Citation[];
   verificationAgreement: "agreed" | "disagreed_reconciled" | "single_pass";
   evidenceSupportsVerdict?: boolean;
+  /** True only when cited passages match the claim's entity, location, date, and scope */
+  evidenceMatchesClaimScope?: boolean;
 }
 
 /**
  * Computes qualitative verdict confidence and factual truth confidence separately:
  * - Verdict Confidence: how well-supported the assigned verdict is by evidence sufficiency,
- *   verbatim citation validity, and independent verification agreement.
+ *   verbatim citation validity, scope relevance, and independent verification agreement.
  *   IMPORTANT: Independent agreement alone CANNOT justify High confidence when evidence
- *   is ambiguous or insufficient (capped at Medium).
+ *   is ambiguous, insufficient, or fails to match the claim's entity/location/scope.
  * - Factual Truth Confidence: bounded by the fact that user-supplied reference sources
  *   have unverified external credibility.
  */
@@ -22,8 +24,13 @@ export function computeQualitativeConfidence(input: ConfidenceInput): {
   factualTruthConfidence: ConfidenceLevel;
   factualTruthNote: string;
 } {
-  const { verdict, citations, verificationAgreement, evidenceSupportsVerdict } =
-    input;
+  const {
+    verdict,
+    citations,
+    verificationAgreement,
+    evidenceSupportsVerdict,
+    evidenceMatchesClaimScope,
+  } = input;
 
   const totalCitations = citations.length;
   const verifiedCitations = citations.filter((c) => c.verified).length;
@@ -60,6 +67,17 @@ export function computeQualitativeConfidence(input: ConfidenceInput): {
     };
   }
 
+  if (evidenceMatchesClaimScope === false) {
+    return {
+      confidence: "Low",
+      reason:
+        "Low: Verifier flagged that cited evidence does not match the claim's target entity, location, timeframe, or scope (agreement alone cannot produce High confidence without relevant evidence).",
+      factualTruthConfidence: "Low",
+      factualTruthNote:
+        "Low: Cited passage does not establish the target entity, location, or scope.",
+    };
+  }
+
   // Supported, Contradicted, or Conflicting Evidence require valid citations
   if (totalCitations === 0 || !hasAnyValidCitation) {
     return {
@@ -88,7 +106,7 @@ export function computeQualitativeConfidence(input: ConfidenceInput): {
     return {
       confidence: "High",
       reason:
-        "High: All citations verified verbatim and independent verifiers (Stage 3 & Stage 4) agreed.",
+        "High: All citations verified verbatim, scope matches claim, and independent verifiers (Stage 3 & Stage 4) agreed.",
       factualTruthConfidence: "Medium",
       factualTruthNote:
         "Medium: Strongly grounded in the supplied text, but external source credibility is unverified.",

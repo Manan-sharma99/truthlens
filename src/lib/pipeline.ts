@@ -9,9 +9,19 @@ import {
 import {
   callStructuredJson,
   getModelName,
+  type CallStructuredJsonOptions,
   type LlmJsonResponse,
 } from "./llm.ts";
 import { loadPromptTemplate, renderPromptTemplate } from "./prompt-loader.ts";
+import {
+  V3_RESPONSE_SCHEMAS,
+  validateAndNormalizeStage1,
+  validateAndNormalizeStage2,
+  validateAndNormalizeStage3,
+  validateAndNormalizeStage4,
+  validateAndNormalizeStage4b,
+  validateAndNormalizeStage5,
+} from "./v3-schemas.ts";
 import type {
   InjectionScanResult,
   PromptVersion,
@@ -99,6 +109,7 @@ export interface Stage3Response {
     claimId?: string;
     claimText?: string;
     verdict?: string;
+    evidenceMatchesClaimScope?: boolean;
     explanation?: string;
     citations?: RawCitation[];
     missingInformation?: string;
@@ -110,6 +121,7 @@ export interface Stage4BlindResponse {
   independentVerifications?: Array<{
     claimId?: string;
     verdict?: string;
+    evidenceMatchesClaimScope?: boolean;
     explanation?: string;
     citations?: RawCitation[];
     unresolvedIdentities?: string;
@@ -149,6 +161,8 @@ export interface V3DisagreementItem {
   };
 }
 
+export type V3PromptVersion = "V3" | "V3_r3";
+
 function computeRunMetrics(
   claims: VerifiedClaim[],
   stages: StageTrace[]
@@ -183,7 +197,8 @@ function computeRunMetrics(
 export type StructuredLlmCaller = <T>(
   systemPrompt: string,
   userPrompt: string,
-  temperature: number
+  temperature: number,
+  options?: CallStructuredJsonOptions
 ) => Promise<LlmJsonResponse<T>>;
 
 function makeStageTrace(
@@ -292,23 +307,28 @@ async function runSinglePass(
 
 export async function executeV3Stage1(
   claimInput: string,
-  llmCaller: StructuredLlmCaller = callStructuredJson
+  llmCaller: StructuredLlmCaller = callStructuredJson,
+  v3Version: V3PromptVersion = "V3"
 ): Promise<{
   data: Stage1Response;
   trace: StageTrace;
   templateId: string;
   temperature: number;
 }> {
-  const t1 = loadPromptTemplate("V3", "01_claim_extraction.json");
+  const t1 = loadPromptTemplate(v3Version, "01_claim_extraction.json");
   const safeClaim = sanitizeDelimiterTags(claimInput);
   const u1 = renderPromptTemplate(t1.userTemplate, { CLAIM_INPUT: safeClaim });
-  const r1 = await llmCaller<Stage1Response>(
+  const r1 = await llmCaller<unknown>(
     t1.systemPrompt,
     u1,
-    t1.temperature
+    t1.temperature,
+    v3Version === "V3_r3"
+      ? { responseSchema: V3_RESPONSE_SCHEMAS.stage1 }
+      : undefined
   );
+  const validated = validateAndNormalizeStage1(r1.data, t1.id, r1.rawText);
   return {
-    data: r1.data,
+    data: validated,
     trace: makeStageTrace(t1, t1.temperature, u1, t1.systemPrompt, r1),
     templateId: t1.id,
     temperature: t1.temperature,
@@ -319,14 +339,15 @@ export async function executeV3Stage2(
   extractedClaims: ExtractedClaimItem[],
   unresolvedClaimEntities: UnresolvedClaimEntity[],
   sources: ReferenceSource[],
-  llmCaller: StructuredLlmCaller = callStructuredJson
+  llmCaller: StructuredLlmCaller = callStructuredJson,
+  v3Version: V3PromptVersion = "V3"
 ): Promise<{
   data: Stage2Response;
   trace: StageTrace;
   templateId: string;
   temperature: number;
 }> {
-  const t2 = loadPromptTemplate("V3", "02_evidence_analysis.json");
+  const t2 = loadPromptTemplate(v3Version, "02_evidence_analysis.json");
   const claimsJson = JSON.stringify(extractedClaims, null, 2);
   const unresolvedEntitiesJson = JSON.stringify(
     unresolvedClaimEntities,
@@ -339,13 +360,17 @@ export async function executeV3Stage2(
     UNRESOLVED_ENTITIES_JSON: unresolvedEntitiesJson,
     SOURCES_INPUT: sourcesBlock,
   });
-  const r2 = await llmCaller<Stage2Response>(
+  const r2 = await llmCaller<unknown>(
     t2.systemPrompt,
     u2,
-    t2.temperature
+    t2.temperature,
+    v3Version === "V3_r3"
+      ? { responseSchema: V3_RESPONSE_SCHEMAS.stage2 }
+      : undefined
   );
+  const validated = validateAndNormalizeStage2(r2.data, t2.id, r2.rawText);
   return {
-    data: r2.data,
+    data: validated,
     trace: makeStageTrace(t2, t2.temperature, u2, t2.systemPrompt, r2),
     templateId: t2.id,
     temperature: t2.temperature,
@@ -355,14 +380,15 @@ export async function executeV3Stage2(
 export async function executeV3Stage3(
   extractedClaims: ExtractedClaimItem[],
   stage2Data: Stage2Response,
-  llmCaller: StructuredLlmCaller = callStructuredJson
+  llmCaller: StructuredLlmCaller = callStructuredJson,
+  v3Version: V3PromptVersion = "V3"
 ): Promise<{
   data: Stage3Response;
   trace: StageTrace;
   templateId: string;
   temperature: number;
 }> {
-  const t3 = loadPromptTemplate("V3", "03_claim_verification.json");
+  const t3 = loadPromptTemplate(v3Version, "03_claim_verification.json");
   const claimsJson = JSON.stringify(extractedClaims, null, 2);
   const evidenceJson = JSON.stringify(
     {
@@ -376,13 +402,22 @@ export async function executeV3Stage3(
     CLAIMS_JSON: claimsJson,
     EVIDENCE_JSON: evidenceJson,
   });
-  const r3 = await llmCaller<Stage3Response>(
+  const r3 = await llmCaller<unknown>(
     t3.systemPrompt,
     u3,
-    t3.temperature
+    t3.temperature,
+    v3Version === "V3_r3"
+      ? { responseSchema: V3_RESPONSE_SCHEMAS.stage3 }
+      : undefined
+  );
+  const validated = validateAndNormalizeStage3(
+    r3.data,
+    t3.id,
+    r3.rawText,
+    extractedClaims.length
   );
   return {
-    data: r3.data,
+    data: validated,
     trace: makeStageTrace(t3, t3.temperature, u3, t3.systemPrompt, r3),
     templateId: t3.id,
     temperature: t3.temperature,
@@ -397,14 +432,18 @@ export async function executeV3Stage4(
   extractedClaims: ExtractedClaimItem[],
   sources: ReferenceSource[],
   llmCaller: StructuredLlmCaller = callStructuredJson,
-  stage4Temperature?: number
+  stage4Temperature?: number,
+  v3Version: V3PromptVersion = "V3"
 ): Promise<{
   data: Stage4BlindResponse;
   trace: StageTrace;
   templateId: string;
   temperature: number;
 }> {
-  const t4 = loadPromptTemplate("V3", "04_independent_verification.json");
+  const t4 = loadPromptTemplate(
+    v3Version,
+    "04_independent_verification.json"
+  );
   const s4Temperature =
     stage4Temperature !== undefined ? stage4Temperature : t4.temperature;
   const claimsJson = JSON.stringify(extractedClaims, null, 2);
@@ -413,13 +452,22 @@ export async function executeV3Stage4(
     CLAIMS_JSON: claimsJson,
     SOURCES_INPUT: sourcesBlock,
   });
-  const r4 = await llmCaller<Stage4BlindResponse>(
+  const r4 = await llmCaller<unknown>(
     t4.systemPrompt,
     u4,
-    s4Temperature
+    s4Temperature,
+    v3Version === "V3_r3"
+      ? { responseSchema: V3_RESPONSE_SCHEMAS.stage4 }
+      : undefined
+  );
+  const validated = validateAndNormalizeStage4(
+    r4.data,
+    t4.id,
+    r4.rawText,
+    extractedClaims.length
   );
   return {
-    data: r4.data,
+    data: validated,
     trace: makeStageTrace(t4, s4Temperature, u4, t4.systemPrompt, r4),
     templateId: t4.id,
     temperature: s4Temperature,
@@ -467,26 +515,34 @@ export function buildV3Disagreements(
 export async function executeV3Stage4b(
   disagreements: V3DisagreementItem[],
   sources: ReferenceSource[],
-  llmCaller: StructuredLlmCaller = callStructuredJson
+  llmCaller: StructuredLlmCaller = callStructuredJson,
+  v3Version: V3PromptVersion = "V3"
 ): Promise<{
   data: Stage4bAdjudicationResponse;
   trace: StageTrace;
   templateId: string;
   temperature: number;
 }> {
-  const t4b = loadPromptTemplate("V3", "04b_disagreement_reviewer.json");
+  const t4b = loadPromptTemplate(
+    v3Version,
+    "04b_disagreement_reviewer.json"
+  );
   const sourcesBlock = formatSourcesBlock(sources);
   const u4b = renderPromptTemplate(t4b.userTemplate, {
     DISAGREEMENTS_JSON: JSON.stringify(disagreements, null, 2),
     SOURCES_INPUT: sourcesBlock,
   });
-  const r4b = await llmCaller<Stage4bAdjudicationResponse>(
+  const r4b = await llmCaller<unknown>(
     t4b.systemPrompt,
     u4b,
-    t4b.temperature
+    t4b.temperature,
+    v3Version === "V3_r3"
+      ? { responseSchema: V3_RESPONSE_SCHEMAS.stage4b }
+      : undefined
   );
+  const validated = validateAndNormalizeStage4b(r4b.data, t4b.id, r4b.rawText);
   return {
-    data: r4b.data,
+    data: validated,
     trace: makeStageTrace(t4b, t4b.temperature, u4b, t4b.systemPrompt, r4b),
     templateId: t4b.id,
     temperature: t4b.temperature,
@@ -544,6 +600,10 @@ export function finalizeV3Claims(
 
     const citations = validateCitations(rawCitations, sources);
     const evidenceSupportsVerdict = adj?.evidenceSupportsVerdict;
+    const scopeFlaggedFalse =
+      !adj &&
+      (s3?.evidenceMatchesClaimScope === false ||
+        s4?.evidenceMatchesClaimScope === false);
 
     const {
       confidence,
@@ -555,6 +615,7 @@ export function finalizeV3Claims(
       citations,
       verificationAgreement,
       evidenceSupportsVerdict,
+      evidenceMatchesClaimScope: scopeFlaggedFalse ? false : undefined,
     });
 
     return {
@@ -593,6 +654,7 @@ export function finalizeV3Claims(
 }
 
 export async function executeV3Stage5AndBuildRun(params: {
+  version?: V3PromptVersion;
   claimInput: string;
   sources: ReferenceSource[];
   injectionScan: InjectionScanResult;
@@ -604,6 +666,7 @@ export async function executeV3Stage5AndBuildRun(params: {
   temperatures: Record<string, number>;
   llmCaller?: StructuredLlmCaller;
 }): Promise<VerificationRun> {
+  const v3Version = params.version ?? "V3";
   const llmCaller = params.llmCaller ?? callStructuredJson;
   const claims = finalizeV3Claims(
     params.extractedClaims,
@@ -613,7 +676,7 @@ export async function executeV3Stage5AndBuildRun(params: {
     params.sources
   );
 
-  const t5 = loadPromptTemplate("V3", "05_report_generation.json");
+  const t5 = loadPromptTemplate(v3Version, "05_report_generation.json");
   const u5 = renderPromptTemplate(t5.userTemplate, {
     FINAL_CLAIMS_JSON: JSON.stringify(
       claims.map((c) => ({
@@ -633,11 +696,15 @@ export async function executeV3Stage5AndBuildRun(params: {
       2
     ),
   });
-  const r5 = await llmCaller<Stage5Response>(
+  const r5 = await llmCaller<unknown>(
     t5.systemPrompt,
     u5,
-    t5.temperature
+    t5.temperature,
+    v3Version === "V3_r3"
+      ? { responseSchema: V3_RESPONSE_SCHEMAS.stage5 }
+      : undefined
   );
+  const validatedS5 = validateAndNormalizeStage5(r5.data, t5.id, r5.rawText);
   const s5Trace = makeStageTrace(t5, t5.temperature, u5, t5.systemPrompt, r5);
   const stages = [...params.priorTraces, s5Trace];
   const temperatures = {
@@ -649,7 +716,7 @@ export async function executeV3Stage5AndBuildRun(params: {
   return {
     runId: crypto.randomUUID(),
     createdAt: new Date().toISOString(),
-    version: "V3",
+    version: v3Version,
     modelConfig: {
       model: getModelName(),
       temperatures,
@@ -662,8 +729,8 @@ export async function executeV3Stage5AndBuildRun(params: {
       charCount: s.charCount,
     })),
     injectionScan: params.injectionScan,
-    summary: r5.data.summary || "Multi-stage verification complete.",
-    methodologyNote: r5.data.methodologyNote,
+    summary: validatedS5.summary,
+    methodologyNote: validatedS5.methodologyNote,
     claims,
     stages,
     metrics,
@@ -671,6 +738,7 @@ export async function executeV3Stage5AndBuildRun(params: {
 }
 
 async function runV3MultiStage(
+  v3Version: V3PromptVersion,
   claimInput: string,
   sources: ReferenceSource[],
   llmCaller: StructuredLlmCaller,
@@ -685,7 +753,7 @@ async function runV3MultiStage(
   const temperatures: Record<string, number> = {};
 
   // Stage 1: Claim Extraction
-  const s1Res = await executeV3Stage1(claimInput, llmCaller);
+  const s1Res = await executeV3Stage1(claimInput, llmCaller, v3Version);
   temperatures[s1Res.templateId] = s1Res.temperature;
 
   const extractedClaims = s1Res.data.claims ?? [];
@@ -708,16 +776,24 @@ async function runV3MultiStage(
         extractedClaims,
         unresolvedClaimEntities,
         sources,
-        llmCaller
+        llmCaller,
+        v3Version
       );
       const s3Res = await executeV3Stage3(
         extractedClaims,
         s2Res.data,
-        llmCaller
+        llmCaller,
+        v3Version
       );
       return { s2Res, s3Res };
     })(),
-    executeV3Stage4(extractedClaims, sources, llmCaller, stage4Temperature),
+    executeV3Stage4(
+      extractedClaims,
+      sources,
+      llmCaller,
+      stage4Temperature,
+      v3Version
+    ),
   ]);
 
   const { s2Res, s3Res } = s2AndS3;
@@ -741,7 +817,12 @@ async function runV3MultiStage(
   let stage4bData: Stage4bAdjudicationResponse | undefined;
 
   if (disagreements.length > 0) {
-    const s4bRes = await executeV3Stage4b(disagreements, sources, llmCaller);
+    const s4bRes = await executeV3Stage4b(
+      disagreements,
+      sources,
+      llmCaller,
+      v3Version
+    );
     temperatures[s4bRes.templateId] = s4bRes.temperature;
     stages.push(s4bRes.trace);
     stage4bData = s4bRes.data;
@@ -749,6 +830,7 @@ async function runV3MultiStage(
 
   // Stage 5: Finalize claims + Report Generation
   const finalizedRun = await executeV3Stage5AndBuildRun({
+    version: v3Version,
     claimInput,
     sources,
     injectionScan: { flagged: false, warnings: [] },
@@ -783,8 +865,9 @@ export async function runVerification(
   ]);
 
   const result =
-    version === "V3"
+    version === "V3" || version === "V3_r3"
       ? await runV3MultiStage(
+          version,
           claimInput,
           sources,
           llmCaller,

@@ -4,15 +4,20 @@ import {
   LlmParseError,
   MissingApiKeyError,
   RateLimitError,
+  SchemaValidationError,
   ServiceUnavailableError,
 } from "./llm";
+import {
+  MAX_CLAIM_CHARS,
+  MAX_SOURCES_COUNT,
+  MAX_TOTAL_SOURCE_CHARS,
+  validateVerifyInputsPure,
+} from "./input-validation";
 import { checkRateLimit, getClientIp } from "./rate-limit";
 import { isReadOnlyProduction } from "./runtime";
 import type { ReferenceSource } from "./types";
 
-export const MAX_CLAIM_CHARS = 8000;
-export const MAX_SOURCES_COUNT = 6;
-export const MAX_TOTAL_SOURCE_CHARS = 40000;
+export { MAX_CLAIM_CHARS, MAX_SOURCES_COUNT, MAX_TOTAL_SOURCE_CHARS };
 
 export function enforceVerifyRateLimit(req: Request): NextResponse | null {
   if (!isReadOnlyProduction()) return null;
@@ -40,92 +45,17 @@ export function validateAndNormalizeVerifyInputs(
 ):
   | { ok: true; claimInput: string; sources: ReferenceSource[] }
   | { ok: false; response: NextResponse } {
-  const claimInput =
-    typeof claimInputRaw === "string" ? claimInputRaw.trim() : "";
-  const sources = Array.isArray(sourcesRaw) ? sourcesRaw : [];
-
-  if (!claimInput) {
+  const res = validateVerifyInputsPure(claimInputRaw, sourcesRaw);
+  if (!res.ok) {
     return {
       ok: false,
       response: NextResponse.json(
-        { error: "Please enter a claim or statement to verify.", code: "INVALID_INPUT" },
-        { status: 400 }
+        { error: res.error, code: res.code },
+        { status: res.status }
       ),
     };
   }
-
-  if (claimInput.length > MAX_CLAIM_CHARS) {
-    return {
-      ok: false,
-      response: NextResponse.json(
-        {
-          error: `Claim input exceeds maximum length of ${MAX_CLAIM_CHARS} characters.`,
-          code: "PAYLOAD_TOO_LARGE",
-        },
-        { status: 400 }
-      ),
-    };
-  }
-
-  const validSources = sources.filter(
-    (s): s is Partial<ReferenceSource> & { content: string } =>
-      Boolean(s) &&
-      typeof (s as { content?: unknown }).content === "string" &&
-      (s as { content: string }).content.trim().length > 0
-  );
-
-  if (validSources.length === 0) {
-    return {
-      ok: false,
-      response: NextResponse.json(
-        {
-          error: "Please provide at least one non-empty reference source.",
-          code: "INVALID_INPUT",
-        },
-        { status: 400 }
-      ),
-    };
-  }
-
-  if (validSources.length > MAX_SOURCES_COUNT) {
-    return {
-      ok: false,
-      response: NextResponse.json(
-        {
-          error: `At most ${MAX_SOURCES_COUNT} reference sources are allowed per request.`,
-          code: "PAYLOAD_TOO_LARGE",
-        },
-        { status: 400 }
-      ),
-    };
-  }
-
-  const totalSourceChars = validSources.reduce(
-    (sum, s) => sum + s.content.trim().length,
-    0
-  );
-  if (totalSourceChars > MAX_TOTAL_SOURCE_CHARS) {
-    return {
-      ok: false,
-      response: NextResponse.json(
-        {
-          error: `Combined reference text exceeds ${MAX_TOTAL_SOURCE_CHARS} characters.`,
-          code: "PAYLOAD_TOO_LARGE",
-        },
-        { status: 400 }
-      ),
-    };
-  }
-
-  const normalizedSources: ReferenceSource[] = validSources.map((s, idx) => ({
-    id: s.id?.trim() || `S${idx + 1}`,
-    title: s.title?.trim() || `Source ${idx + 1}`,
-    type: s.type || "text",
-    content: s.content.trim(),
-    charCount: s.content.trim().length,
-  }));
-
-  return { ok: true, claimInput, sources: normalizedSources };
+  return res;
 }
 
 export function mapVerifyErrorToJsonResponse(
@@ -163,6 +93,17 @@ export function mapVerifyErrorToJsonResponse(
     return NextResponse.json(
       { error: err.message, code: "EXECUTION_TIMEOUT" },
       { status: 504 }
+    );
+  }
+  if (err instanceof SchemaValidationError) {
+    return NextResponse.json(
+      {
+        error: err.message,
+        code: "SCHEMA_VALIDATION_ERROR",
+        stageId: err.stageId,
+        rawText: err.rawText,
+      },
+      { status: 502 }
     );
   }
   if (err instanceof LlmParseError) {

@@ -87,6 +87,17 @@ export default function TruthLensApp() {
   const [temperatureExperiment, setTemperatureExperiment] = useState<unknown[]>(
     []
   );
+  const [longContextExperiments, setLongContextExperiments] = useState<{
+    baselineResults: unknown[];
+    r3TargetedComparisons: unknown[];
+    r3UnseenResults: unknown[];
+    r3DevRegression: unknown[];
+  }>({
+    baselineResults: [],
+    r3TargetedComparisons: [],
+    r3UnseenResults: [],
+    r3DevRegression: [],
+  });
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
 
   const persistSessionRuns = useCallback((runs: VerificationRun[], latest: VerificationRun[]) => {
@@ -148,6 +159,9 @@ export default function TruthLensApp() {
         setBenchmarkCases(r.benchmarkCases ?? []);
         setPromptIterations(r.promptIterations ?? []);
         setTemperatureExperiment(r.temperatureExperiment ?? []);
+        if (r.longContextExperiments) {
+          setLongContextExperiments(r.longContextExperiments);
+        }
         if (typeof r.readOnlyProduction === "boolean") {
           setReadOnlyProduction(r.readOnlyProduction);
         }
@@ -358,6 +372,7 @@ export default function TruthLensApp() {
             sessionRunIds={sessionRunIds}
             selectedRunId={selectedRunId}
             onSelectRunId={setSelectedRunId}
+            promptIterations={promptIterations}
           />
         )}
 
@@ -368,6 +383,7 @@ export default function TruthLensApp() {
             appValidationResults={appValidationResults}
             promptIterations={promptIterations}
             temperatureExperiment={temperatureExperiment}
+            longContextExperiments={longContextExperiments}
             readOnlyProduction={readOnlyProduction}
             onAppValidationCompleted={(results) =>
               setAppValidationResults(results)
@@ -377,6 +393,17 @@ export default function TruthLensApp() {
           />
         )}
       </main>
+
+      <footer className="mx-auto max-w-7xl border-t border-[#243049] px-4 py-5 text-[11px] text-slate-500 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span>
+            TruthLens — Prompt Engineering Mini-Project · Verifies against user-supplied sources only (no internet retrieval, no external database).
+          </span>
+          <span>
+            Human oversight required · Verbatim citation match validates grounding, not source trustworthiness.
+          </span>
+        </div>
+      </footer>
     </div>
   );
 }

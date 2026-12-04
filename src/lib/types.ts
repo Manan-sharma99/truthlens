@@ -1,4 +1,4 @@
-export type PromptVersion = "V1" | "V2" | "V3";
+export type PromptVersion = "V1" | "V2" | "V3" | "V3_r3";
 
 export type Verdict =
   | "Supported"

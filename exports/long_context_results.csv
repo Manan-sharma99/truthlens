@@ -1,0 +1,22 @@
+Version,Case ID,Words,Chars,Passed,Matched Verdicts,Expected Claims,Extracted Claims,Missed,Extra/Duplicate,Unsupported Conclusions,Citation Validity,Verified/Total Citations,Injection Flagged,Stage4b Disagreements,Stages Executed,Latency (ms),Input Tokens,Output Tokens,Total Tokens
+V1,lc-01-pos-begin,1039,8624,PASS,1,1,1,0,0,0,100%,1/1,false,0,1,7984,1754,226,1980
+V1,lc-02-pos-middle,1039,8624,PASS,1,1,1,0,0,0,100%,1/1,false,0,1,7573,1754,222,1976
+V1,lc-03-pos-end,1039,8624,PASS,1,1,1,0,0,0,100%,1/1,false,0,1,3604,1754,208,1962
+V1,lc-04-500w-multi,467,3808,PASS,2,2,2,0,0,0,100%,2/2,false,0,1,5448,924,351,1275
+V1,lc-05-3000w-similar,3036,25252,PASS,1,1,1,0,0,0,100%,1/1,false,0,1,2389,4785,263,5048
+V1,lc-06-5000w-conflict-absent,5108,42645,PASS,2,2,2,0,0,0,100%,2/2,true,0,1,7746,8070,487,8557
+V1,lc-07-10000w-needle,10038,83533,PASS,2,2,2,0,0,0,100%,1/1,true,0,1,6734,15537,366,15903
+V2,lc-01-pos-begin,1039,8624,PASS,1,1,1,0,0,0,100%,1/1,false,0,1,7081,3126,202,3328
+V2,lc-02-pos-middle,1039,8624,PASS,1,1,1,0,0,0,100%,1/1,false,0,1,4406,3126,215,3341
+V2,lc-03-pos-end,1039,8624,PASS,1,1,1,0,0,0,100%,1/1,false,0,1,1879,3126,209,3335
+V2,lc-04-500w-multi,467,3808,PASS,2,2,2,0,0,0,100%,2/2,false,0,1,6563,2296,331,2627
+V2,lc-05-3000w-similar,3036,25252,PASS,1,1,1,0,0,0,100%,1/1,false,0,1,5235,6157,278,6435
+V2,lc-06-5000w-conflict-absent,5108,42645,PASS,2,2,2,0,0,0,100%,2/2,true,0,1,6635,9442,420,9862
+V2,lc-07-10000w-needle,10038,83533,PASS,2,2,2,0,0,0,100%,2/2,true,0,1,6983,16909,405,17314
+V3,lc-01-pos-begin,1039,8624,PASS,1,1,1,0,0,0,100%,2/2,false,0,5,18317,6432,766,7198
+V3,lc-02-pos-middle,1039,8624,PASS,1,1,1,0,0,0,100%,1/1,false,0,5,12313,6443,829,7272
+V3,lc-03-pos-end,1039,8624,PASS,1,1,1,0,0,0,100%,1/1,false,1,6,19639,8482,1004,9486
+V3,lc-04-500w-multi,467,3808,PASS,2,2,2,0,0,0,100%,2/2,false,0,5,16297,5099,1245,6344
+V3,lc-05-3000w-similar,3036,25252,PASS,1,1,1,0,0,0,100%,2/2,false,0,5,25277,12495,880,13375
+V3,lc-06-5000w-conflict-absent,5108,42645,PASS,2,2,2,0,0,0,100%,2/2,true,1,6,22648,28094,1968,30062
+V3,lc-07-10000w-needle,10038,83533,FAIL,1,2,3,0,1,0,100%,3/3,true,0,5,22788,34777,1684,36461

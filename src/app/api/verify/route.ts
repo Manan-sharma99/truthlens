@@ -32,6 +32,21 @@ export async function POST(req: Request) {
 
     const readOnlyProduction = isReadOnlyProduction();
     const version = body.version ?? "V3";
+    if (
+      version !== "ALL" &&
+      version !== "V1" &&
+      version !== "V2" &&
+      version !== "V3" &&
+      version !== "V3_r3"
+    ) {
+      return NextResponse.json(
+        {
+          error: `Unsupported prompt version: ${String(version)}.`,
+          code: "INVALID_VERSION",
+        },
+        { status: 400 }
+      );
+    }
     const versionsToRun: PromptVersion[] =
       version === "ALL" ? ["V1", "V2", "V3"] : [version];
 

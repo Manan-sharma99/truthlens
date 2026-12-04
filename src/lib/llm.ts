@@ -1,4 +1,4 @@
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, type Schema } from "@google/genai";
 import { isReadOnlyProduction } from "./runtime.ts";
 
 export class MissingApiKeyError extends Error {
@@ -15,6 +15,17 @@ export class LlmParseError extends Error {
   constructor(message: string, rawText: string) {
     super(message);
     this.name = "LlmParseError";
+    this.rawText = rawText;
+  }
+}
+
+export class SchemaValidationError extends Error {
+  stageId: string;
+  rawText: string;
+  constructor(stageId: string, message: string, rawText: string) {
+    super(`[${stageId}] Schema validation failed: ${message}`);
+    this.name = "SchemaValidationError";
+    this.stageId = stageId;
     this.rawText = rawText;
   }
 }
@@ -67,8 +78,7 @@ function parseRetryInfo(errMsg: string): {
   isDailyQuota: boolean;
 } {
   const isDailyQuota =
-    errMsg.includes("PerDay") ||
-    /retry in\s+\d+[hm]/i.test(errMsg);
+    errMsg.includes("PerDay") || /retry in\s+\d+[hm]/i.test(errMsg);
   const secMatch = errMsg.match(/retry in\s+([\d.]+)s/i);
   if (secMatch) {
     const sec = Number.parseFloat(secMatch[1]);
@@ -152,6 +162,8 @@ export interface CallStructuredJsonOptions {
   /** Absolute epoch ms deadline so server returns structured JSON before Vercel kills the function */
   deadlineMs?: number;
   maxRetries?: number;
+  /** Optional Gemini OpenAPI responseSchema for strict structured output */
+  responseSchema?: Schema;
 }
 
 export async function callStructuredJson<T>(
@@ -168,8 +180,7 @@ export async function callStructuredJson<T>(
   const ai = new GoogleGenAI({ apiKey });
   const model = getModelName();
   const readOnlyProd = isReadOnlyProduction();
-  const maxRetries =
-    options?.maxRetries ?? (readOnlyProd ? 1 : 4);
+  const maxRetries = options?.maxRetries ?? (readOnlyProd ? 1 : 4);
   const deadlineMs =
     options?.deadlineMs ?? (readOnlyProd ? Date.now() + 48_000 : undefined);
 
@@ -185,7 +196,11 @@ export async function callStructuredJson<T>(
         config: {
           systemInstruction: systemPrompt,
           temperature,
+          maxOutputTokens: 4096,
           responseMimeType: "application/json",
+          ...(options?.responseSchema
+            ? { responseSchema: options.responseSchema }
+            : {}),
         },
       });
       response =
@@ -224,7 +239,10 @@ export async function callStructuredJson<T>(
             const msg = retryInfo.isDailyQuota
               ? "Gemini API daily free-tier quota is exhausted. Please try again after quota reset or use a higher-quota key."
               : `Gemini API rate limit (429 RESOURCE_EXHAUSTED) reached. Please retry in ~${retrySec}s.`;
-            throw new RateLimitError(msg, retryInfo.isDailyQuota ? undefined : retrySec);
+            throw new RateLimitError(
+              msg,
+              retryInfo.isDailyQuota ? undefined : retrySec
+            );
           }
           if (isUnavailable) {
             throw new ServiceUnavailableError(

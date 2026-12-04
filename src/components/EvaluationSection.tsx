@@ -31,12 +31,35 @@ interface TemperatureExperimentRow {
   totalTokens: number;
 }
 
+interface LongContextSummaryRow {
+  version: string;
+  caseId: string;
+  actualWords: number;
+  passed: boolean;
+  matchedVerdicts: number;
+  expectedClaimsCount: number;
+  verifiedCitations: number;
+  totalCitations: number;
+  disagreementCount: number;
+  totalLatencyMs: number;
+  totalTokens: number;
+  duplicateOrExtra?: number;
+}
+
+interface LongContextExperimentsData {
+  baselineResults: unknown[];
+  r3TargetedComparisons: unknown[];
+  r3UnseenResults: unknown[];
+  r3DevRegression: unknown[];
+}
+
 interface EvaluationSectionProps {
   evalRuns: EvalRunResult[];
   benchmarkCases: EvalCase[];
   appValidationResults: AppValidationResult[];
   promptIterations: PromptIterationEntry[];
   temperatureExperiment: unknown[];
+  longContextExperiments?: LongContextExperimentsData;
   readOnlyProduction: boolean;
   onAppValidationCompleted: (results: AppValidationResult[]) => void;
   onEvalCompleted: () => void;
@@ -77,6 +100,7 @@ export function EvaluationSection({
   appValidationResults,
   promptIterations,
   temperatureExperiment,
+  longContextExperiments,
   readOnlyProduction,
   onAppValidationCompleted,
   onEvalCompleted,
@@ -92,6 +116,39 @@ export function EvaluationSection({
   const devCases = benchmarkCases.filter((c) => c.split === "development");
   const heldOutCases = benchmarkCases.filter((c) => c.split === "held_out");
   const tempRows = (temperatureExperiment ?? []) as TemperatureExperimentRow[];
+
+  const lcBaselineRows = (longContextExperiments?.baselineResults ??
+    []) as LongContextSummaryRow[];
+  const lcBaselineByVersion = (["V1", "V2", "V3"] as const)
+    .map((v) => {
+      const rows = lcBaselineRows.filter((r) => r.version === v);
+      if (rows.length === 0) return null;
+      return {
+        version: v,
+        cases: rows.length,
+        passed: rows.filter((r) => r.passed).length,
+        matched: rows.reduce((s, r) => s + r.matchedVerdicts, 0),
+        expected: rows.reduce((s, r) => s + r.expectedClaimsCount, 0),
+        citV: rows.reduce((s, r) => s + r.verifiedCitations, 0),
+        citT: rows.reduce((s, r) => s + r.totalCitations, 0),
+        disagreements: rows.reduce((s, r) => s + r.disagreementCount, 0),
+        avgLatencyMs: Math.round(
+          rows.reduce((s, r) => s + r.totalLatencyMs, 0) / rows.length
+        ),
+        totalTokens: rows.reduce((s, r) => s + r.totalTokens, 0),
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+  const r3Targeted = (longContextExperiments?.r3TargetedComparisons ?? []) as Array<{
+    caseId: string;
+    r2: LongContextSummaryRow | null;
+    r3: LongContextSummaryRow;
+  }>;
+  const r3Unseen = (longContextExperiments?.r3UnseenResults ??
+    []) as LongContextSummaryRow[];
+  const r3Dev = (longContextExperiments?.r3DevRegression ??
+    []) as LongContextSummaryRow[];
 
   async function handleRunEvaluation() {
     if (readOnlyProduction) return;
@@ -490,35 +547,185 @@ export function EvaluationSection({
         </div>
       )}
 
-      {/* Complete Test Table + CSV Export */}
+      {/* Concise Long-Document & V3_r3 Refinement Summary (Internal Pipeline Tests) */}
+      {(lcBaselineByVersion.length > 0 ||
+        r3Targeted.length > 0 ||
+        r3Unseen.length > 0 ||
+        r3Dev.length > 0) && (
+        <div className="rounded-lg border border-[#243049] bg-[#111827] p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#243049] pb-3">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-200">
+                Long-Document (467w–10,038w) &amp; V3 r3 Regression Summary
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-400">
+                Measured on <strong className="text-slate-200">gemini-3.5-flash-lite</strong> using internal pipeline runs (kept separate from website HTTP upload/endpoint checks). Held-out historical cases were not re-run on V3 r3.
+              </p>
+            </div>
+            <span className="rounded border border-teal-500/30 bg-teal-500/10 px-2 py-0.5 text-[10px] font-semibold text-teal-300">
+              INTERNAL PIPELINE BENCHMARK
+            </span>
+          </div>
+
+          {lcBaselineByVersion.length > 0 && (
+            <div>
+              <div className="mb-2 text-xs font-semibold text-slate-300">
+                7-Case Synthetic Long-Context Suite (467w–10,038w · Unmodified V1 / V2 / V3 r2)
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#243049] text-slate-400">
+                      <th className="pb-2 pr-3 font-medium">Version</th>
+                      <th className="pb-2 pr-3 font-medium">Cases Passed</th>
+                      <th className="pb-2 pr-3 font-medium">Expected Claims Matched</th>
+                      <th className="pb-2 pr-3 font-medium">Citations Verified</th>
+                      <th className="pb-2 pr-3 font-medium">Stage 4b Runs</th>
+                      <th className="pb-2 pr-3 font-medium">Avg Latency</th>
+                      <th className="pb-2 font-medium">Total Tokens</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#1e293b] text-slate-200">
+                    {lcBaselineByVersion.map((row) => (
+                      <tr key={`lc-base-${row.version}`}>
+                        <td className="py-2 pr-3 font-mono font-semibold text-teal-300">
+                          {row.version}
+                        </td>
+                        <td className="py-2 pr-3">
+                          {row.passed}/{row.cases}
+                        </td>
+                        <td className="py-2 pr-3">
+                          {row.matched}/{row.expected}
+                        </td>
+                        <td className="py-2 pr-3">
+                          {row.citV}/{row.citT}
+                        </td>
+                        <td className="py-2 pr-3">{row.disagreements}</td>
+                        <td className="py-2 pr-3">{row.avgLatencyMs}ms</td>
+                        <td className="py-2">{row.totalTokens.toLocaleString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="mt-1.5 text-[11px] text-slate-400">
+                Note: V1 and V2 achieved 7/7 with ~37k–46k tokens; V3 (r2) used 110k tokens and failed 1 claim (`lc-07` C3 Zurich lease) due to disjoint-location conflation plus 2 spurious Stage 4b triggers from Stage 4 bare-array JSON.
+              </p>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3 text-xs">
+            {r3Targeted.length > 0 && (
+              <div className="rounded border border-[#1e293b] bg-[#090e1a] p-3">
+                <div className="font-semibold text-teal-300">
+                  V3 r3 Targeted Retest (lc-03, lc-06, lc-07)
+                </div>
+                <div className="mt-1.5 text-slate-200">
+                  <strong>{r3Targeted.filter((c) => c.r3.passed).length}/{r3Targeted.length} PASS</strong>{" "}
+                  (lc-07 fixed: 1/2 → 2/2)
+                </div>
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Spurious Stage 4b on lc-03 &amp; lc-06 eliminated (0 triggers); lc-07 C2 valve-fatigue split noted as legitimate causal decomposition.
+                </p>
+              </div>
+            )}
+            {r3Unseen.length > 0 && (
+              <div className="rounded border border-[#1e293b] bg-[#090e1a] p-3">
+                <div className="font-semibold text-teal-300">
+                  V3 r3 Unseen Generalisation (1,417w–2,600w)
+                </div>
+                <div className="mt-1.5 text-slate-200">
+                  <strong>{r3Unseen.filter((r) => r.passed).length}/{r3Unseen.length} PASS</strong>{" "}
+                  ({r3Unseen.reduce((s, r) => s + r.matchedVerdicts, 0)}/
+                  {r3Unseen.reduce((s, r) => s + r.expectedClaimsCount, 0)} verdicts)
+                </div>
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Tested disjoint labs/compounds, Q4-vs-Q1 timeframe mismatch, maritime causal cause, and dual-source facility conflicts.
+                </p>
+              </div>
+            )}
+            {r3Dev.length > 0 && (
+              <div className="rounded border border-[#1e293b] bg-[#090e1a] p-3">
+                <div className="font-semibold text-teal-300">
+                  V3 r3 Frozen Dev Regression (6 cases)
+                </div>
+                <div className="mt-1.5 text-slate-200">
+                  <strong>{r3Dev.filter((r) => r.passed).length}/{r3Dev.length} PASS</strong>{" "}
+                  ({r3Dev.reduce((s, r) => s + r.matchedVerdicts, 0)}/
+                  {r3Dev.reduce((s, r) => s + r.expectedClaimsCount, 0)} verdicts)
+                </div>
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Retest resolved initial dev-06 regression (unnamed PM title) &amp; repetition loop via 4,096 output-token cap.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Major Observed Failures & Lessons Learned */}
       <div className="rounded-lg border border-[#243049] bg-[#111827] p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold text-slate-200">
-              Complete Test Table ({allCaseRows.length} Historical Case Results)
-            </h3>
-            <p className="mt-0.5 text-xs text-slate-400">
-              All benchmark labels are marked{" "}
-              <span className="text-amber-300">PROVISIONAL</span> until manually
-              reviewed.
+        <h3 className="text-sm font-semibold text-slate-200">
+          Major Observed Failures &amp; Prompt Engineering Lessons Learned
+        </h3>
+        <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 text-xs">
+          <div className="rounded border border-[#1e293b] bg-[#090e1a] p-3">
+            <div className="font-semibold text-amber-300">1. Ambiguous Title Conflation (`dev-06`)</div>
+            <p className="mt-1 text-slate-400">
+              Both V3 r1 and early r3 used outside knowledge to equate unnamed &ldquo;our pm&rdquo; in S1 with Narendar Modi. Explicitly banning unlinked source-side role/pronoun mapping fixed it without affecting multi-entity checks.
             </p>
+          </div>
+          <div className="rounded border border-[#1e293b] bg-[#090e1a] p-3">
+            <div className="font-semibold text-amber-300">2. Disjoint Entity Substitution (`lc-07` 10k words)</div>
+            <p className="mt-1 text-slate-400">
+              V3 (r2) cited Geneva lease renewal to mark a Zurich lease claim Contradicted with High confidence. Requiring explicit entity/location/date matching + blocking High confidence on off-scope evidence resolved it.
+            </p>
+          </div>
+          <div className="rounded border border-[#1e293b] bg-[#090e1a] p-3">
+            <div className="font-semibold text-amber-300">3. Schema Drift &amp; Spurious Disagreements</div>
+            <p className="mt-1 text-slate-400">
+              Without strict OpenAPI `responseSchema`, Stage 4 emitted bare JSON arrays, causing silent coercion to `Insufficient Evidence` and bogus Stage 4b triggers. Strict validators now throw HTTP 502 instead of hiding errors.
+            </p>
+          </div>
+          <div className="rounded border border-[#1e293b] bg-[#090e1a] p-3">
+            <div className="font-semibold text-amber-300">4. Simpler Prompts Often Win on Cost &amp; Speed</div>
+            <p className="mt-1 text-slate-400">
+              Single-pass V2 achieved 7/7 on long documents at ~46k tokens vs ~83k–110k tokens for 5-stage V3, proving prompt complexity should match the risk profile rather than being assumed superior.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Expandable Archives: Detailed Test Table, Website Validation, Iterations, Raw Failures */}
+      <details className="rounded-lg border border-[#243049] bg-[#111827] p-5">
+        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2">
+          <div>
+            <span className="text-sm font-semibold text-slate-200">
+              Expand Detailed Historical Test Table ({allCaseRows.length} Case Results)
+            </span>
+            <span className="ml-2 text-xs text-slate-400">
+              (Labels marked <span className="text-amber-300">PROVISIONAL</span>)
+            </span>
           </div>
           <button
             type="button"
             disabled={allCaseRows.length === 0}
-            onClick={exportTestTableCsv}
+            onClick={(e) => {
+              e.preventDefault();
+              exportTestTableCsv();
+            }}
             className="rounded border border-[#243049] bg-[#131b2e] px-3 py-1.5 text-xs text-teal-300 hover:border-teal-500/40 disabled:opacity-40"
           >
             Export Test Table CSV
           </button>
-        </div>
+        </summary>
 
         {allCaseRows.length === 0 ? (
           <p className="mt-3 text-sm text-slate-500">
             No evaluation results available.
           </p>
         ) : (
-          <div className="mt-4 max-h-96 overflow-auto">
+          <div className="mt-4 max-h-96 overflow-auto border-t border-[#243049] pt-3">
             <table className="w-full text-left text-xs">
               <thead className="sticky top-0 bg-[#111827]">
                 <tr className="border-b border-[#243049] text-slate-400">
@@ -595,96 +802,101 @@ export function EvaluationSection({
             </table>
           </div>
         )}
-      </div>
+      </details>
 
-      {/* Separate Application Validation Tests */}
-      <div className="rounded-lg border border-[#243049] bg-[#111827] p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <details className="rounded-lg border border-[#243049] bg-[#111827] p-5">
+        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-semibold text-slate-200">
-              Application Input Validation Tests (Separated from Factual Metrics)
-            </h3>
-            <p className="mt-0.5 text-xs text-slate-400">
-              Verifies deterministic rejection of empty claims, empty reference
-              sources, and corrupt/empty uploaded files (zero LLM calls).
-            </p>
+            <span className="text-sm font-semibold text-slate-200">
+              Application &amp; Website Input Validation Tests ({appValidationResults.length} Recorded)
+            </span>
+            <span className="ml-2 text-xs text-slate-400">
+              (Deterministic HTTP/upload boundary checks — zero LLM calls)
+            </span>
           </div>
           <button
             type="button"
             disabled={runningAppVal}
-            onClick={handleRunAppValidation}
+            onClick={(e) => {
+              e.preventDefault();
+              handleRunAppValidation();
+            }}
             className="rounded border border-[#243049] bg-[#131b2e] px-3 py-1.5 text-xs text-teal-300 hover:border-teal-500/40 disabled:opacity-50"
           >
             {runningAppVal ? "Running..." : "Run Validation Tests"}
           </button>
-        </div>
+        </summary>
 
-        {appValidationResults.length === 0 ? (
-          <p className="mt-3 text-sm text-slate-500">
-            Click &ldquo;Run Validation Tests&rdquo; to execute the application
-            validation suite.
-          </p>
-        ) : (
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-[#243049] text-slate-400">
-                  <th className="pb-2 pr-3 font-medium">ID</th>
-                  <th className="pb-2 pr-3 font-medium">Category</th>
-                  <th className="pb-2 pr-3 font-medium">Input</th>
-                  <th className="pb-2 pr-3 font-medium">Expected</th>
-                  <th className="pb-2 pr-3 font-medium">Actual</th>
-                  <th className="pb-2 font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#1e293b] text-slate-300">
-                {appValidationResults.map((av) => (
-                  <tr key={av.testId}>
-                    <td className="py-2 pr-3 font-mono">{av.testId}</td>
-                    <td className="py-2 pr-3">{av.category}</td>
-                    <td className="py-2 pr-3 text-slate-400">
-                      {av.inputSummary}
-                    </td>
-                    <td className="py-2 pr-3">{av.expectedBehavior}</td>
-                    <td className="py-2 pr-3 text-slate-400">
-                      {av.actualBehavior}
-                    </td>
-                    <td className="py-2">
-                      <span
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                          av.passed
-                            ? "bg-emerald-500/15 text-emerald-300"
-                            : "bg-rose-500/15 text-rose-300"
-                        }`}
-                      >
-                        {av.passed ? "PASS" : "FAIL"}
-                      </span>
-                    </td>
+        <div className="mt-4 border-t border-[#243049] pt-3">
+          {appValidationResults.length === 0 ? (
+            <p className="text-sm text-slate-500">
+              Click &ldquo;Run Validation Tests&rdquo; to execute the application
+              validation suite.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[#243049] text-slate-400">
+                    <th className="pb-2 pr-3 font-medium">ID</th>
+                    <th className="pb-2 pr-3 font-medium">Category</th>
+                    <th className="pb-2 pr-3 font-medium">Input</th>
+                    <th className="pb-2 pr-3 font-medium">Expected</th>
+                    <th className="pb-2 pr-3 font-medium">Actual</th>
+                    <th className="pb-2 font-medium">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+                </thead>
+                <tbody className="divide-y divide-[#1e293b] text-slate-300">
+                  {appValidationResults.map((av) => (
+                    <tr key={av.testId}>
+                      <td className="py-2 pr-3 font-mono">{av.testId}</td>
+                      <td className="py-2 pr-3">{av.category}</td>
+                      <td className="py-2 pr-3 text-slate-400">
+                        {av.inputSummary}
+                      </td>
+                      <td className="py-2 pr-3">{av.expectedBehavior}</td>
+                      <td className="py-2 pr-3 text-slate-400">
+                        {av.actualBehavior}
+                      </td>
+                      <td className="py-2">
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                            av.passed
+                              ? "bg-emerald-500/15 text-emerald-300"
+                              : "bg-rose-500/15 text-rose-300"
+                          }`}
+                        >
+                          {av.passed ? "PASS" : "FAIL"}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </details>
 
-      {/* Prompt Iteration Log + CSV Export */}
-      <div className="rounded-lg border border-[#243049] bg-[#111827] p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-slate-200">
-            Prompt Iteration Log ({promptIterations.length})
-          </h3>
+      <details className="rounded-lg border border-[#243049] bg-[#111827] p-5">
+        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2">
+          <span className="text-sm font-semibold text-slate-200">
+            Prompt Iteration Log ({promptIterations.length} Logged Revisions)
+          </span>
           <button
             type="button"
             disabled={promptIterations.length === 0}
-            onClick={exportIterationLogCsv}
+            onClick={(e) => {
+              e.preventDefault();
+              exportIterationLogCsv();
+            }}
             className="rounded border border-[#243049] bg-[#131b2e] px-3 py-1.5 text-xs text-teal-300 hover:border-teal-500/40 disabled:opacity-40"
           >
             Export Iteration Log CSV
           </button>
-        </div>
+        </summary>
 
-        <div className="mt-4 space-y-3">
+        <div className="mt-4 space-y-3 border-t border-[#243049] pt-3">
           {promptIterations.map((it) => (
             <div
               key={it.iterationId}
@@ -728,54 +940,55 @@ export function EvaluationSection({
             </div>
           ))}
         </div>
-      </div>
+      </details>
 
-      {/* Failure Analysis */}
-      <div className="rounded-lg border border-[#243049] bg-[#111827] p-5">
-        <h3 className="text-sm font-semibold text-slate-200">
-          Observed Failure Analysis ({allFailures.length})
-        </h3>
-        {allFailures.length === 0 ? (
-          <p className="mt-3 text-sm text-slate-500">
-            No failures recorded in the stored evaluation runs.
-          </p>
-        ) : (
-          <div className="mt-4 space-y-2.5">
-            {allFailures.slice(0, 25).map((f, idx) => (
-              <div
-                key={idx}
-                className="rounded border border-rose-500/25 bg-[#090e1a] p-3 text-xs"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="rounded bg-[#1e293b] px-1.5 py-0.5 font-mono text-[11px] text-teal-300">
-                      {f.version}
-                    </span>
-                    <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[11px] font-medium text-rose-300">
-                      {f.failureType}
-                    </span>
-                    <span className="font-medium text-slate-200">
-                      {f.caseTitle}
+      <details className="rounded-lg border border-[#243049] bg-[#111827] p-5">
+        <summary className="cursor-pointer text-sm font-semibold text-slate-200">
+          Raw Historical Failure Records ({allFailures.length})
+        </summary>
+        <div className="mt-4 border-t border-[#243049] pt-3">
+          {allFailures.length === 0 ? (
+            <p className="text-sm text-slate-500">
+              No failures recorded in the stored evaluation runs.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {allFailures.slice(0, 25).map((f, idx) => (
+                <div
+                  key={idx}
+                  className="rounded border border-rose-500/25 bg-[#090e1a] p-3 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded bg-[#1e293b] px-1.5 py-0.5 font-mono text-[11px] text-teal-300">
+                        {f.version}
+                      </span>
+                      <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[11px] font-medium text-rose-300">
+                        {f.failureType}
+                      </span>
+                      <span className="font-medium text-slate-200">
+                        {f.caseTitle}
+                      </span>
+                    </div>
+                    <span className="font-mono text-[10px] text-slate-500">
+                      {f.split} · {f.evalMode}
                     </span>
                   </div>
-                  <span className="font-mono text-[10px] text-slate-500">
-                    {f.split} · {f.evalMode}
-                  </span>
+                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <div className="text-slate-400">
+                      <strong>Expected:</strong> {f.expected}
+                    </div>
+                    <div className="text-rose-200">
+                      <strong>Actual:</strong> {f.actual}
+                    </div>
+                  </div>
+                  <p className="mt-1.5 text-slate-400">{f.details}</p>
                 </div>
-                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <div className="text-slate-400">
-                    <strong>Expected:</strong> {f.expected}
-                  </div>
-                  <div className="text-rose-200">
-                    <strong>Actual:</strong> {f.actual}
-                  </div>
-                </div>
-                <p className="mt-1.5 text-slate-400">{f.details}</p>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </details>
     </div>
   );
 }
